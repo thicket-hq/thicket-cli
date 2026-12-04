@@ -12,6 +12,7 @@ import {
   storeToken,
 } from "../lib/keyring.js";
 import { startLoopback } from "../lib/loopback.js";
+import { NODE_FLOOR, nodeMeetsFloor } from "../lib/node-floor.js";
 import { CliError, table, type CommandResult } from "../lib/output.js";
 import type { CommandSpec } from "../lib/registry.js";
 import { CLI_CLIENT_ID, oauthBaseUrl, parseConnectionCredential, requestOAuthTokens, revokeOAuthConnection, withCredentialLock, type OAuthCredential } from "../lib/oauth.js";
@@ -306,8 +307,11 @@ async function doctor(ctx: CliContext): Promise<CommandResult> {
   const push = (check: string, ok: boolean, detail: string) =>
     checks.push({ check, ok, detail });
 
-  const [major] = process.versions.node.split(".").map(Number);
-  push("node", major >= 18, `v${process.versions.node} (needs 18.17+)`);
+  push(
+    "node",
+    nodeMeetsFloor(process.versions.node),
+    `v${process.versions.node} (needs ${NODE_FLOOR})`,
+  );
   push("cli", true, `thicket-cli ${VERSION}`);
   push("host", true, ctx.settings.baseUrl);
 

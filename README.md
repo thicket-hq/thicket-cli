@@ -15,7 +15,7 @@
 npm install -g thicket-cli
 ```
 
-Needs Node 20 or newer. Or run it without installing: `npx thicket-cli` (the binary is `thicket` once installed).
+Needs Node 22.20 or newer (on Node 24, 24.5 or newer): those are the releases whose TLS uses the post-quantum key exchange that thickethq.com offers. Or run it without installing: `npx thicket-cli` (the binary is `thicket` once installed).
 
 ## Quick start
 
