@@ -13,7 +13,7 @@ import {
 } from "../lib/keyring.js";
 import { startLoopback } from "../lib/loopback.js";
 import { NODE_FLOOR, nodeMeetsFloor } from "../lib/node-floor.js";
-import { CliError, table, type CommandResult } from "../lib/output.js";
+import { CliError, table, toCliError, type CommandResult } from "../lib/output.js";
 import type { CommandSpec } from "../lib/registry.js";
 import { CLI_CLIENT_ID, oauthBaseUrl, parseConnectionCredential, requestOAuthTokens, revokeOAuthConnection, withCredentialLock, type OAuthCredential } from "../lib/oauth.js";
 
@@ -172,7 +172,25 @@ async function logout(ctx: CliContext): Promise<CommandResult> {
   };
 }
 
+/** A refused agent connection is never fixed by a person's sign-in: say what does fix it. */
+async function agentConnectionEnded(ctx: CliContext, thrown: unknown): Promise<unknown> {
+  const err = toCliError(thrown);
+  if (err.code !== "auth" || ctx.env.THICKET_TOKEN?.trim()) return thrown;
+  const { profile } = ctx.settings;
+  const stored = await getStoredToken(profile, ctx.env).catch(() => null);
+  let agent = false;
+  try { agent = !!stored && parseConnectionCredential(stored.token)?.kind === "agent"; } catch { return thrown; }
+  if (!agent) return thrown;
+  return new CliError("auth", `Thicket refused this agent's connection (profile "${profile}")`,
+    `It was replaced or disconnected. Remove it with: thicket auth logout --profile ${profile}, then connect again with: thicket auth agent connect --profile ${profile}`);
+}
+
 async function status(ctx: CliContext): Promise<CommandResult> {
+  try { return await readStatus(ctx); }
+  catch (err) { throw await agentConnectionEnded(ctx, err); }
+}
+
+async function readStatus(ctx: CliContext): Promise<CommandResult> {
   const creds = await ctx.credentials();
   const { profile, org, baseUrl, sources } = ctx.settings;
   if (!creds) {

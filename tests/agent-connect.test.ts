@@ -93,6 +93,17 @@ describe("named agent connections", () => {
     expect(await getStoredToken("helper", env)).toBeNull();
   });
 
+  it("says how to reconnect when Thicket refuses an agent's connection, not how a person signs in", async () => {
+    const env = environment(); await storeToken("helper", JSON.stringify(credential()), env);
+    const out: string[] = [];
+    const refused = (async () => json({ error: "unauthorized" }, 401)) as typeof fetch;
+    expect(await run(["auth", "status", "--profile", "helper", "--json"], { env, fetch: refused, isTty: false, write: (s) => out.push(s), writeErr: (s) => out.push(s) })).not.toBe(0);
+    const envelope = JSON.parse(out.join("\n"));
+    expect(envelope.hint).toContain("thicket auth logout --profile helper");
+    expect(envelope.hint).toContain("thicket auth agent connect --profile helper");
+    expect(envelope.hint).not.toContain("auth login");
+  });
+
   it("renews client credentials once across processes and refuses a changed host", async () => {
     const env = environment(); await storeToken("helper", JSON.stringify(credential(0)), env);
     const transport = vi.fn(async () => { await new Promise(r => setTimeout(r, 10)); return json(token); }) as unknown as typeof fetch;
