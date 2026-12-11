@@ -11,7 +11,9 @@ description: |
   work with your own setup and replies as the agent, so this session stays
   free for the next request. Use when asked to connect an agent, drive an
   agent from Thicket, start or stop the connector, check on it, or change who
-  may give the agent work or which projects it serves.
+  may give the agent work or which projects it serves, or to keep the agent
+  working with no session open (`thicket connect --orchestrator`), where the
+  connector runs the work itself on Claude Code, Codex or Pi.
 triggers:
   - /thicket-connect
   - connect an agent
@@ -21,6 +23,8 @@ triggers:
   - is the connector running
   - set up the connector
   - who can give the agent work
+  - keep my agent running
+  - run the connector without a session
 ---
 
 # /thicket-connect: an agent people can mention in Thicket
@@ -49,8 +53,10 @@ This needs Claude Code with Bash, background tasks, the Agent tool and the
 Monitor tool. Without Monitor, say that this workflow needs it and stop: a
 background process alone never wakes the model.
 
-There is no background service. The agent works only while this session runs
-on a computer that stays on and awake. Nothing queues while it is off.
+Run this way, the agent works only while this session runs on a computer
+that stays on and awake. To keep it working with no session open, the
+connector does the work itself: see *Without this session*. Either way
+nothing queues while it is off.
 
 If the person only wants help with Thicket in this conversation, this skill is
 the wrong one: use `thicket auth login` and the thicket-cli skill. That
@@ -441,3 +447,106 @@ until it is started again, and that nothing queues meanwhile.
 To disconnect the agent from this computer for good, run
 `thicket auth logout --profile '<profile>'`, or use Disconnect in
 Me > Agent or Admin > Agents.
+
+## Without this session
+
+The connector can do this session's job itself. Started with an orchestrator,
+it gives each request to a coding agent it starts (Claude Code, Codex or Pi),
+which decides where the work goes, and then to a worker, another coding agent
+started in that repository, which does the work and replies. The agent keeps
+working with no session open. Use it when the person asks for that, and
+whenever you can't watch the connector yourself: you aren't Claude Code, or
+you have no persistent monitor and no background subagents.
+
+Set up first, as always (*First-time setup*). Then start it, in place of
+*Running the connector*:
+
+```bash
+thicket connect --profile '<profile>' --orchestrator <claude|codex|pi>
+```
+
+- **Which coding agent.** The one the person names, otherwise the one you
+  are. `--worker <claude|codex|pi>` does the work on another.
+  `--orchestrator-model`, `--orchestrator-effort`, `--worker-model` and
+  `--worker-effort` choose models and effort: pass them only when the person
+  asks. Each coding agent named has to be installed and signed in on this
+  computer; a start refuses one that isn't installed.
+- **How many at once.** Each request gets a worker as it arrives, with no
+  limit. `--max-workers <n>` caps how many run at once, so a request past the
+  cap waits its turn, and `--max-workers 0` takes the cap off. Pass it only
+  when the person asks for a limit.
+- **Acknowledging.** The connector cheers each request that asks for
+  something before the work starts, as the agent. `--ack-cheer '<content>'`
+  changes the cheer (16 characters at most) and `--no-ack-cheer` turns it
+  off.
+- **Kept for the profile.** What a start names is remembered, so the next
+  start is `thicket connect --profile '<profile>' --run`.
+- **It has to outlive you.** It runs in the foreground until stopped. Start
+  it detached, with its output in a file, and read the file for a
+  `"event":"running"` line:
+
+  ```bash
+  $(command -v setsid) nohup thicket connect --profile '<profile>' --run > '<log-file>' 2>&1 &
+  ```
+
+  If your commands run in a sandbox, it has to start outside it, or it stops
+  when the sandbox does and can't read the agent's credential: ask the person
+  to approve that. It doesn't come back after the computer restarts: tell the
+  person to start it again then.
+- **One or the other.** A profile runs this way or under *Running the
+  connector*, never both: the second is refused.
+
+**What its coding agents may do.** They run as the person, unattended. Before
+you start it, tell the person which of these is in force, in plain words.
+Start with `guarded` only when they ask for it:
+
+- `--permissions full`, the default: any command and any file, without asking
+  first, because nobody is at the keyboard to approve each step.
+- `--permissions guarded`: each coding agent under its own guardrails. Claude
+  Code judges each action itself and stops the ones it finds unsafe. Codex
+  has each action reviewed automatically, inside a sandbox that writes only
+  in the folder it works in. Nobody is asked either way. Pi has no guardrails
+  of its own, and is refused. An agent that is stopped says so in its reply.
+
+Who may give the agent work is unchanged, and it is the control that matters
+most (*First-time setup*, step 3).
+
+**Where the work goes.** With no session to ask, the orchestrator asks in
+Thicket: a code request for a project with no confirmed repository gets one
+holding reply, and waits for the operator to name the folder, by mentioning
+the agent or with `thicket connect say`. The answer is remembered for the
+profile. Never write that file by hand.
+
+**Checking on it, and stopping it**, on the person's word:
+
+```bash
+thicket connect workers list --profile '<profile>' --json
+thicket connect say --profile '<profile>' '<message>'
+thicket connect restart --profile '<profile>'
+thicket connect stop --profile '<profile>'
+```
+
+- `workers list` shows each request in hand and the ones finished lately:
+  its state, the coding agent it runs on and the repository.
+- `say` asks the orchestrator something and prints the answer: where a
+  project's work goes, what a worker is doing. It is the owner's word.
+- `restart` is for after a setup change. Work in hand finishes first.
+- `stop` takes no new request and ends once the work in hand has finished.
+  `stop --now` stops the coding agents at once: that work is marked
+  interrupted and never retried, so use it only when the person says so.
+
+A later request on the same card, to-do, message or chat goes back to the
+worker that handled the first, in its session, when that worker ran in the
+same repository on the same coding agent. Otherwise a new worker starts.
+
+To send different work to different coding agents, the person writes rules in
+`<profile>.runner.json` beside the profile's connect settings:
+`thicket connect --help --agent` shows them. A rule matches on a project, a
+repository, direct messages or a trigger, and names a worker, a model or an
+effort. The first rule that fits a request chooses.
+
+To watch it themselves, the person runs
+`thicket connect console --profile '<profile>'` in a terminal of their own.
+It shows the settings, the health and the work as it changes, and takes what
+they type to the orchestrator. It needs a terminal, so it is theirs to run,
+not yours.

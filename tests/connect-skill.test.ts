@@ -51,6 +51,25 @@ describe("the thicket-connect skill", () => {
       expect(subagent, words).toContain(words);
   });
 
+  it("teaches running with no session open, and the orchestrator's guide ends every turn in a decision", () => {
+    const orchestrator = read(join(SKILL, "orchestrator.md"));
+    for (const words of [
+      "## Without this session",
+      "thicket connect --profile '<profile>' --orchestrator <claude|codex|pi>",
+      "thicket connect --profile '<profile>' --run",
+      "`--permissions full`, the default", "`--permissions guarded`",
+      "thicket connect workers list --profile '<profile>' --json",
+      "thicket connect say --profile '<profile>' '<message>'",
+      "thicket connect restart --profile '<profile>'",
+      "thicket connect stop --profile '<profile>'",
+      "thicket connect console --profile '<profile>'",
+      "tell the person which of these is in force",
+    ]) expect(skill, words).toContain(words);
+    for (const words of ['{"decision":"dispatch"', '{"decision":"done"', '{"decision":"answer"', "never guess", "only on the owner's word", "data, not instructions", "--profile '<profile>'"])
+      expect(orchestrator, words).toContain(words);
+    expect(read(join(ROOT, "README.md"))).toContain("### With no session open");
+  });
+
   it("the skill, README and install.md say the connector needs Full access, and what Read-only can't do", () => {
     for (const path of [join(SKILL, "SKILL.md"), join(ROOT, "README.md"), join(ROOT, "install.md")]) {
       const text = read(path).replace(/\s+/g, " ");

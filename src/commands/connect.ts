@@ -17,6 +17,9 @@ import { CliError, toCliError, type CommandResult } from "../lib/output.js";
 import type { CommandSpec } from "../lib/registry.js";
 import { recordingUrl } from "../lib/urls.js";
 import { diag, makeAbort } from "../lib/watch-io.js";
+import { RUNNER_FLAGS, RUNNER_NOTES, runnerRequested } from "../lib/runner/flags.js";
+import { alive } from "../lib/runner/control.js";
+import { socketPath } from "../lib/runner/state.js";
 
 const PROFILE_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const WHERE_AGENTS_LIVE = "Admin > Agents (a shared agent) or Me > Agent (your personal agent)";
@@ -27,7 +30,7 @@ function profile(ctx: CliContext) {
     throw new CliError("usage", "Use a separate named profile for the agent", "Pass --profile <agent-name>");
 }
 
-async function ownAgent(ctx: CliContext) {
+export async function ownAgent(ctx: CliContext) {
   profile(ctx);
   const stored = await getStoredToken(ctx.settings.profile, ctx.env);
   if (!stored || parseConnectionCredential(stored.token)?.kind !== "agent")
@@ -373,7 +376,7 @@ function writtenFor(settings: ConnectSettings, me: AuthorizationOrg, origin: str
 }
 
 /** The settings this run admits by, or a refusal saying how to write them. */
-function requireSettings(ctx: CliContext, me: AuthorizationOrg): ConnectSettings {
+export function requireSettings(ctx: CliContext, me: AuthorizationOrg): ConnectSettings {
   const name = ctx.settings.profile;
   const settings = readConnectSettings(ctx.env, name);
   if (!settings) throw new CliError("usage", "This agent isn't set up on this computer", `Run thicket connect setup --profile ${name} first`);
@@ -454,7 +457,9 @@ export function requestLine(item: InboxItem, decision: { role: string; owner: bo
 export async function listenAgent(ctx: CliContext, signal: AbortSignal,
   emit: (line: Record<string, unknown>) => Promise<void>,
   pause: (signal: AbortSignal) => Promise<void> = (s) => delay(3000, undefined, { signal: s }),
-  now: () => number = Date.now) {
+  now: () => number = Date.now,
+  /** accepting false keeps the session and takes no new request, so work in hand can finish and settle. */
+  hooks: { accepting?: () => boolean; onPoll?: () => void } = {}) {
   const me = await ownAgent(ctx);
   const settings = requireSettings(ctx, me);
   if ((await ctx.authorization()).scope !== "full")
@@ -491,7 +496,8 @@ export async function listenAgent(ctx: CliContext, signal: AbortSignal,
     while (!signal.aborted) {
       try {
         await renew();
-        const pending = await org.request<Inbox>("GET", "/my/agent/inbox");
+        const pending = hooks.accepting?.() === false ? { items: [] } : await org.request<Inbox>("GET", "/my/agent/inbox");
+        hooks.onPoll?.();
         for (const item of pending.items ?? []) {
           if (signal.aborted) break;
           if (handled.has(item.id)) continue;
@@ -568,8 +574,14 @@ export const connectCommands: CommandSpec[] = [
       "Prints NDJSON: one connected line, then one request line per admitted request (dismissed lines record what was turned away). The thicket-connect skill in a running Claude Code session monitors it and handles each request",
       "Needs thicket connect setup first. One connector per agent. It starts from the present: requests from more than a minute before it started are not picked up, and nothing queues while it is stopped",
       "Several requests can run at once. Stopping marks running work interrupted; nothing is retried",
+      ...RUNNER_NOTES,
     ],
-    handler: async ctx => {
+    flags: RUNNER_FLAGS,
+    handler: async (ctx, _args, options) => {
+      if (runnerRequested(options)) return (await import("./connect-runner.js")).runConnector(ctx, options);
+      profile(ctx);
+      if (await alive(socketPath(ctx.env, ctx.settings.profile)))
+        throw new CliError("usage", "This profile's connector is already running on this computer, doing the work itself", `Talk to it with thicket connect say --profile ${ctx.settings.profile}, or stop it with thicket connect stop --profile ${ctx.settings.profile}`);
       const abort = makeAbort();
       try { await listenAgent(ctx, abort.signal, async line => { if (!process.stdout.write(JSON.stringify(line) + "\n")) await once(process.stdout, "drain"); }); }
       finally { abort.dispose(); }

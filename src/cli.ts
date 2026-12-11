@@ -4,6 +4,7 @@
 import "./lib/color-init.js";
 import { Command, CommanderError } from "commander";
 import { connectCommands } from "./commands/connect.js";
+import { runnerCommands } from "./commands/connect-runner.js";
 import { agentCommands } from "./commands/agent.js";
 import { apiCommands } from "./commands/api.js";
 import { authCommands } from "./commands/auth.js";
@@ -56,6 +57,7 @@ export function allCommands(): CommandSpec[] {
     ...timesheetCommands,
     ...agentCommands,
     ...connectCommands,
+    ...runnerCommands,
     ...urlCommands,
     ...apiCommands,
     ...setupCommands,

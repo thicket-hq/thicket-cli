@@ -169,7 +169,36 @@ The Claude Code session acknowledges each request with a cheer within seconds, h
 
 The connector needs Full access. A Read-only connection can read through the CLI as the agent, but it can't run `thicket connect`, so it never listens or replies: `thicket connect setup` and `thicket connect` both refuse it. To change the access, disconnect with `thicket auth logout --profile helper` and connect again choosing Full.
 
-Keep that session running on a Mac that stays on: there is no background service, and nothing queues while it is off. Requests made more than a minute before the connector started aren't picked up. Stopping it marks unfinished work interrupted, and nothing is retried. Connecting the agent again replaces its earlier connection. Disconnect in Me > Agent or Admin > Agents, or with `thicket auth logout --profile helper`.
+Keep that session running on a computer that stays on, or let the connector do the work itself (below). Nothing queues while it is off. Requests made more than a minute before the connector started aren't picked up. Stopping it marks unfinished work interrupted, and nothing is retried. Connecting the agent again replaces its earlier connection. Disconnect in Me > Agent or Admin > Agents, or with `thicket auth logout --profile helper`.
+
+### With no session open
+
+The connector can do the work itself. Started with an orchestrator, it gives each request to a coding agent it starts (Claude Code, Codex or Pi), which decides where the work goes, and then to a worker, another coding agent started in that repository, which does the work and replies as the agent:
+
+```bash
+thicket connect --profile helper --orchestrator claude   # the first start names the coding agent
+thicket connect --profile helper --run                   # later starts run the same way
+thicket connect workers list --profile helper            # the work in hand, and what finished lately
+thicket connect say --profile helper 'Website work goes in ~/code/web'
+thicket connect console --profile helper                 # watch it in a terminal, and type to the orchestrator
+thicket connect restart --profile helper                 # after a setup change
+thicket connect stop --profile helper                    # finishes the work in hand first; --now stops at once
+```
+
+- `--worker <claude|codex|pi>` does the work on another coding agent than the orchestrator's. `--orchestrator-model`, `--orchestrator-effort`, `--worker-model` and `--worker-effort` choose models and effort, and `--max-workers <n>` caps how many workers run at once (no limit by default).
+- The connector cheers each request that asks for something before the work starts. `--ack-cheer '<content>'` changes the cheer and `--no-ack-cheer` turns it off.
+- The coding agents run as you, unattended. `--permissions full`, the default, lets them run any command and change any file without asking, because nobody is at the keyboard. `--permissions guarded` keeps each under its own guardrails, and refuses one that has none (Pi). Who may give the agent work is still set with `thicket connect setup`, and it is the control that matters most.
+- A code request for a project with no confirmed repository gets one holding reply and waits for you to name the folder, by mentioning the agent or with `thicket connect say`. The answer is remembered for the profile.
+- A later request on the same thread goes back to the worker that handled the first, in its session, when it ran in the same repository on the same coding agent.
+- Routing rules go in `<config dir>/connect/<profile>.runner.json`. The first rule whose every `match` key fits a request chooses its worker:
+
+  ```json
+  {"rules": [{"match": {"project": "<project-id>"}, "worker": "codex"}, {"match": {"direct_message": true}, "model": "<model>", "effort": "low"}]}
+  ```
+
+  `match` takes `project`, `repo`, `direct_message` and `trigger`.
+
+It runs in the foreground until stopped, and does not come back after the computer restarts. A profile runs this way or under a Claude Code session, never both. Each coding agent named has to be installed and signed in on that computer.
 
 ## AI agent integration
 
